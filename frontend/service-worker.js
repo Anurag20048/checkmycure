@@ -1,5 +1,5 @@
 // Version 2 - Updated to fix caching issues
-const CACHE_VERSION = 'mycure-cache-v4';
+const CACHE_VERSION = 'mycure-cache-v5';
 
 self.addEventListener("push", function (event) {
   const data = event.data.json();
@@ -48,6 +48,9 @@ self.addEventListener("install", e => {
 
 // Network-first strategy: always try network first, fall back to cache
 self.addEventListener('fetch', event => {
+  // Eye scan results and history must not be cached or served offline.
+  const path = new URL(event.request.url).pathname;
+  if (path.includes('/api/eye-') || path.endsWith('/eye-health.html')) return;
   event.respondWith(
     fetch(event.request)
       .then(response => {
