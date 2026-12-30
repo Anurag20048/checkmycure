@@ -358,23 +358,23 @@
     <main class="eye-health-container">
         <div class="page-header">
             <h1>👁️ Eye Health Detection</h1>
-            <p>AI-powered eye disease detection using advanced YOLO technology</p>
+            <p>DenseNet121 retinal fundus research screening. Not a medical diagnosis.</p>
         </div>
 
         <div class="detection-modes">
             <div class="mode-card">
                 <i class="fas fa-video"></i>
                 <h3>Webcam Capture</h3>
-                <p>Use your device camera for instant eye scan</p>
-                <button class="btn-mode" onclick="startWebcam()">
-                    <i class="fas fa-camera"></i> Start Webcam
+                <p>Ordinary webcam images are not retinal fundus photographs</p>
+                <button class="btn-mode" disabled title="Fundus camera images must be uploaded">
+                    <i class="fas fa-camera"></i> Fundus upload required
                 </button>
             </div>
 
             <div class="mode-card">
                 <i class="fas fa-upload"></i>
                 <h3>Upload Image</h3>
-                <p>Upload an existing eye image for analysis</p>
+                <p>Upload a retinal fundus photograph for experimental analysis</p>
                 <button class="btn-mode" onclick="showUpload()">
                     <i class="fas fa-cloud-upload-alt"></i> Upload Image
                 </button>
@@ -387,10 +387,10 @@
             <video id="webcamVideo" autoplay playsinline></video>
             <canvas id="webcamCanvas"></canvas>
             <div class="detection-controls">
-                <button class="btn-detect" onclick="captureImage()">
+                <button class="btn-detect" disabled>
                     <i class="fas fa-camera"></i> Capture & Analyze
                 </button>
-                <button class="btn-cancel" onclick="stopWebcam()">
+                <button class="btn-cancel" disabled>
                     <i class="fas fa-times"></i> Cancel
                 </button>
             </div>
@@ -401,10 +401,11 @@
             <div class="upload-area" onclick="document.getElementById('fileInput').click()">
                 <i class="fas fa-cloud-upload-alt"></i>
                 <h3>Click to upload or drag & drop</h3>
-                <p>Supported formats: JPG, PNG, JPEG</p>
-                <input type="file" id="fileInput" accept="image/*" onchange="handleFileSelect(event)">
+                <p>JPEG, PNG or WebP · maximum 8 MB · use synthetic images only</p>
+                <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" onchange="handleFileSelect(event)">
             </div>
             <img id="imagePreview" alt="Preview">
+            <div style="margin:1rem 0;"><label><input type="checkbox" id="fundusConfirmed"> I confirm this is a retinal fundus image, not a normal eye photograph.</label><br><label><input type="checkbox" id="saveScan"> Save experimental scores to my private history (no image stored).</label></div>
             <div class="detection-controls" id="uploadControls" style="display: none;">
                 <button class="btn-detect" onclick="analyzeUploadedImage()">
                     <i class="fas fa-search"></i> Analyze Image
@@ -425,13 +426,14 @@
             <div id="resultsContent" style="display: none;">
                 <img id="processedImage" class="result-image" alt="Processed">
                 <div class="result-info">
-                    <h3>Detected Condition</h3>
+                    <h3>Screening result</h3>
                     <span id="diseaseBadge" class="disease-badge"></span>
-                    <h4>Confidence Level</h4>
+                    <h4>Clinical confidence</h4>
                     <div class="confidence-meter">
                         <div id="confidenceFill" class="confidence-fill" style="width: 0%;">0%</div>
                     </div>
                 </div>
+                <div id="researchScores" class="result-info"></div>
                 <div class="recommendations" id="recommendations"></div>
                 <div style="text-align: center; margin-top: 1.5rem;">
                     <button class="btn-detect" onclick="resetDetection()">
@@ -479,284 +481,121 @@
     <button class="emergency-fab" onclick="window.location.href='emergency-sos.html'" aria-label="Emergency SOS">🚨</button>
 
     <script>
-        let stream = null;
-        let uploadedFile = null;
         const API_BASE = '/api';
-        let serverAvailable = false;
-
-        // Check if backend server is running
-        async function checkServer() {
-            try {
-                const response = await fetch(`${API_BASE}/predict/`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ symptoms: ['test'] })
-                });
-                serverAvailable = true;
-                console.log('Backend server is running');
-            } catch (err) {
-                serverAvailable = false;
-                console.log('Backend server not available');
-            }
-        }
-        checkServer();
-
-        // Start Webcam
-        async function startWebcam() {
-            try {
-                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-                document.getElementById('webcamVideo').srcObject = stream;
-                document.getElementById('webcamContainer').style.display = 'block';
-                document.getElementById('uploadContainer').style.display = 'none';
-            } catch (err) {
-                alert('Cannot access webcam: ' + err.message);
-            }
-        }
-
-        // Stop Webcam
-        function stopWebcam() {
-            if (stream) {
-                stream.getTracks().forEach(track => track.stop());
-                stream = null;
-            }
-            document.getElementById('webcamContainer').style.display = 'none';
-        }
-
-        // Capture Image from Webcam
-        function captureImage() {
-            const video = document.getElementById('webcamVideo');
-            const canvas = document.getElementById('webcamCanvas');
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(video, 0, 0);
-            
-            canvas.toBlob(blob => {
-                analyzeImage(blob, true);
-            }, 'image/jpeg');
-            
-            stopWebcam();
-        }
-
-        // Show Upload Interface
+        let uploadedFile = null;
+        let previewUrl = null;
+        let working = false;
+        const el = id => document.getElementById(id);
         function showUpload() {
-            document.getElementById('uploadContainer').style.display = 'block';
-            document.getElementById('webcamContainer').style.display = 'none';
+            el('uploadContainer').style.display = 'block';
         }
-
-        // Handle File Selection
         function handleFileSelect(event) {
             const file = event.target.files[0];
-            if (file) {
-                uploadedFile = file;
-                const reader = new FileReader();
-                reader.onload = (e) => {
-                    const preview = document.getElementById('imagePreview');
-                    preview.src = e.target.result;
-                    preview.style.display = 'block';
-                    document.getElementById('uploadControls').style.display = 'block';
-                };
-                reader.readAsDataURL(file);
+            if (!file) return;
+            if (file.size > 8 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(file.type)) {
+                resetUpload(); alert('Use a JPEG, PNG or WebP image under 8 MB.'); return;
             }
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            uploadedFile = file;
+            previewUrl = URL.createObjectURL(file);
+            el('imagePreview').src = previewUrl;
+            el('imagePreview').style.display = 'block';
+            el('uploadControls').style.display = 'block';
         }
-
-        // Reset Upload
         function resetUpload() {
-            document.getElementById('fileInput').value = '';
-            document.getElementById('imagePreview').style.display = 'none';
-            document.getElementById('uploadControls').style.display = 'none';
-            uploadedFile = null;
+            if (working) return;
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            previewUrl = null; uploadedFile = null;
+            el('fileInput').value = '';
+            el('imagePreview').removeAttribute('src');
+            el('imagePreview').style.display = 'none';
+            el('uploadControls').style.display = 'none';
+            el('fundusConfirmed').checked = false;
+            el('saveScan').checked = false;
         }
-
-        // Analyze Uploaded Image
-        function analyzeUploadedImage() {
-            if (uploadedFile) {
-                analyzeImage(uploadedFile, false);
+        function renderScores(container, scores) {
+            container.replaceChildren();
+            if (!Array.isArray(scores) || !scores.length) return;
+            const heading = document.createElement('h4');
+            heading.textContent = 'Experimental class scores (not clinical probabilities)';
+            container.appendChild(heading);
+            for (const score of scores) {
+                const percent = Math.max(0, Math.min(100, Number(score.confidence)*100));
+                if (!Number.isFinite(percent)) continue;
+                const row = document.createElement('div');
+                row.style.margin = '.75rem 0';
+                const label = document.createElement('p');
+                label.textContent = score.class + ': ' + percent.toFixed(2) + '%';
+                const meter = document.createElement('progress');
+                meter.max = 100; meter.value = percent; meter.style.width = '100%';
+                row.append(label, meter); container.appendChild(row);
             }
         }
-
-        // Demo mode fallback data
-        const DEMO_RESULTS = {
-            normal: {
-                disease: 'normal',
-                confidence: 92.5,
-                severity: 'normal',
-                recommendations: '✅ HEALTHY EYES - EXCELLENT NEWS!\n\n🎉 Detection Results:\nNo signs of eye disease detected. Your eyes appear healthy and functioning normally.\n\n🚪 Preventive Care Plan:\n\n1. 📅 Regular Eye Exams\n2. 🕶️ UV Protection\n3. 💻 Digital Eye Care (20-20-20 Rule)\n4. 🍽️ Eye-Healthy Nutrition\n5. 💧 Stay Hydrated\n\n👏 Great Job! Keep up these preventive measures!'
-            },
-            cataract: {
-                disease: 'cataract',
-                confidence: 78.3,
-                severity: 'moderate',
-                recommendations: '👁️ CATARACT INDICATORS DETECTED\n\n📖 What is it?\nA cataract is clouding of the eye\'s natural lens.\n\n⚠️ Recommended Actions:\n1. 👨‍⚕️ Schedule appointment with ophthalmologist\n2. 🕶️ Wear UV-blocking sunglasses\n3. 💡 Ensure good lighting at home\n\n💊 Treatment: Surgery (Phacoemulsification) is highly effective with >98% success rate.\n\n📞 Please consult an eye specialist for proper diagnosis.'
-            }
-        };
-
-        // Show demo results when server is unavailable
-        function showDemoResults(imageDataUrl) {
-            document.getElementById('loadingIndicator').style.display = 'none';
-            document.getElementById('resultsContent').style.display = 'block';
-            document.getElementById('processedImage').src = imageDataUrl;
-            document.getElementById('processedImage').style.display = 'block';
-
-            const badge = document.getElementById('diseaseBadge');
-            badge.textContent = 'MODEL NOT INSTALLED';
-            badge.className = 'disease-badge severity-mild';
-
-            const confidenceFill = document.getElementById('confidenceFill');
-            confidenceFill.style.width = '0%';
-            confidenceFill.textContent = 'N/A';
-
-            document.getElementById('recommendations').innerHTML = `
-                <div style="background:#fff3cd;padding:14px;border-radius:8px;border-left:4px solid #f0ad4e;">
-                    <strong>Eye image received successfully.</strong><br><br>
-                    The YOLO eye-disease model is not installed on this computer, so Check MyCure cannot make a disease prediction yet.
-                    This screen is only confirming that the image upload/camera capture works. It is not a medical result.
-                    <br><br><strong>To enable detection:</strong> place your trained <code>best.pt</code> file at <code>backend/models/eye/best.pt</code> or set <code>EYE_MODEL_PATH</code>.
-                </div>`;
-        }
-
-        // Store the current image URL for demo mode
-        let currentImageDataUrl = null;
-
-        // Analyze Image (Webcam or Upload)
-        async function analyzeImage(imageBlob, isWebcam) {
-            document.getElementById('resultsContainer').style.display = 'block';
-            document.getElementById('loadingIndicator').style.display = 'block';
-            document.getElementById('resultsContent').style.display = 'none';
-            document.getElementById('processedImage').style.display = 'block';
-
-            // Convert blob to data URL for preview/demo
-            const previewReader = new FileReader();
-            previewReader.readAsDataURL(imageBlob);
-            previewReader.onloadend = () => {
-                currentImageDataUrl = previewReader.result;
-            };
-
+        async function analyzeUploadedImage() {
+            if (working || !uploadedFile) return;
+            const token = localStorage.getItem('authToken');
+            if (!token) { alert('Please sign in before screening.'); return; }
+            if (!el('fundusConfirmed').checked) { alert('Confirm the retinal fundus image type first.'); return; }
+            working = true;
+            el('resultsContainer').style.display = 'block';
+            el('loadingIndicator').style.display = 'block';
+            el('resultsContent').style.display = 'none';
+            el('processedImage').src = previewUrl;
+            el('processedImage').style.display = 'block';
             try {
-                if (isWebcam) {
-                    // Convert blob to base64 for webcam
-                    const reader = new FileReader();
-                    reader.readAsDataURL(imageBlob);
-                    reader.onloadend = async () => {
-                        try {
-                            const base64data = reader.result;
-                            currentImageDataUrl = base64data;
-                            
-                            const response = await fetch(`${API_BASE}/eye-detection/`, {
-                                method: 'POST',
-                                headers: {
-                                    'Content-Type': 'application/json',
-                                },
-                                body: JSON.stringify({ image_base64: base64data })
-                            });
-                            
-                            await handleResponse(response, base64data);
-                        } catch (error) {
-                            console.log('Server error, using demo mode:', error);
-                            showDemoResults(currentImageDataUrl || document.getElementById('imagePreview').src);
-                        }
-                    };
-                } else {
-                    // Use form data for file upload
-                    const formData = new FormData();
-                    formData.append('image', imageBlob);
-                    
-                    const response = await fetch(`${API_BASE}/eye-detection/`, {
-                        method: 'POST',
-                        body: formData
-                    });
-                    
-                    await handleResponse(response, currentImageDataUrl || document.getElementById('imagePreview').src);
-                }
-            } catch (error) {
-                console.log('Server error, using demo mode:', error);
-                showDemoResults(currentImageDataUrl || document.getElementById('imagePreview').src);
-            }
-        }
-
-        // Handle API Response
-        async function handleResponse(response, fallbackImage) {
-            try {
+                const payload = new FormData();
+                payload.append('image', uploadedFile);
+                payload.append('image_kind', 'fundus');
+                payload.append('save_history', String(el('saveScan').checked));
+                const response = await fetch(API_BASE+'/eye-detection/', {method:'POST', headers:{Authorization:'Token '+token}, body:payload, cache:'no-store'});
                 const data = await response.json();
-                
-                document.getElementById('loadingIndicator').style.display = 'none';
-                
-                if (data.success) {
-                    displayResults(data);
-                    loadHistory();
-                } else {
-                    console.log('API returned error, using demo mode:', data.error);
-                    showDemoResults(fallbackImage);
-                }
+                if (!response.ok || !data.success) throw Error(data.error || data.detail || 'Screening unavailable.');
+                el('diseaseBadge').textContent = 'INCONCLUSIVE';
+                el('diseaseBadge').className = 'disease-badge severity-mild';
+                el('recommendations').textContent = data.recommendations;
+                renderScores(el('researchScores'), data.detections);
+                await loadHistory();
             } catch (error) {
-                console.log('Parse error, using demo mode:', error);
-                showDemoResults(fallbackImage);
+                el('diseaseBadge').textContent = 'NO RESULT';
+                el('recommendations').textContent = error.message;
+                el('researchScores').replaceChildren();
+            } finally {
+                working = false;
+                el('confidenceFill').style.width = '0%';
+                el('confidenceFill').textContent = 'N/A';
+                el('loadingIndicator').style.display = 'none';
+                el('resultsContent').style.display = 'block';
             }
         }
-
-        // Display Results
-        function displayResults(data) {
-            document.getElementById('resultsContent').style.display = 'block';
-            document.getElementById('processedImage').src = data.processed_image;
-            
-            const badge = document.getElementById('diseaseBadge');
-            badge.textContent = data.disease.toUpperCase();
-            badge.className = `disease-badge severity-${data.severity}`;
-            
-            const confidenceFill = document.getElementById('confidenceFill');
-            setTimeout(() => {
-                confidenceFill.style.width = data.confidence + '%';
-                confidenceFill.textContent = data.confidence.toFixed(1) + '%';
-            }, 100);
-            
-            document.getElementById('recommendations').textContent = data.recommendations;
-        }
-
-        // Reset Detection
         function resetDetection() {
-            document.getElementById('resultsContainer').style.display = 'none';
-            document.getElementById('uploadContainer').style.display = 'none';
+            if (working) return;
+            el('resultsContainer').style.display = 'none';
             resetUpload();
         }
-
-        // Load History
         async function loadHistory() {
             const token = localStorage.getItem('authToken');
-            if (!token) return;
-            
+            const grid = el('historyGrid'); grid.replaceChildren();
+            if (!token) { grid.textContent = 'Sign in to view private history.'; return; }
             try {
-                const response = await fetch(`${API_BASE}/eye-detection/history/`, {
-                    headers: {
-                        'Authorization': `Token ${token}`
-                    }
-                });
-                
-                const data = await response.json();
-                displayHistory(data);
-            } catch (error) {
-                console.error('Error loading history:', error);
-            }
+                const response = await fetch(API_BASE+'/eye-detection/history/', {headers:{Authorization:'Token '+token}, cache:'no-store'});
+                const records = await response.json();
+                if (!response.ok || !Array.isArray(records)) throw Error('History unavailable.');
+                if (!records.length) grid.textContent = 'No saved scans yet.';
+                for (const record of records) {
+                    const card = document.createElement('div'); card.className = 'history-card';
+                    const title = document.createElement('h4'); title.textContent = record.disease;
+                    const date = document.createElement('p'); date.textContent = new Date(record.created_at).toLocaleString();
+                    const scores = document.createElement('div'); renderScores(scores, record.detections);
+                    const remove = document.createElement('button'); remove.className = 'btn-cancel'; remove.textContent = 'Delete';
+                    remove.onclick = async () => {
+                        if (!confirm('Delete this saved scan?')) return;
+                        const result = await fetch(API_BASE+'/eye-detection/'+record.id+'/', {method:'DELETE',headers:{Authorization:'Token '+token}});
+                        if (result.ok) await loadHistory(); else alert('Unable to delete scan.');
+                    };
+                    card.append(title,date,scores,remove); grid.appendChild(card);
+                }
+            } catch (error) { grid.textContent = error.message; }
         }
-
-        // Display History
-        function displayHistory(detections) {
-            const grid = document.getElementById('historyGrid');
-            
-            if (!detections || detections.length === 0) {
-                grid.innerHTML = '<p style="text-align: center; color: #7f8c8d;">No detection history yet.</p>';
-                return;
-            }
-            
-            grid.innerHTML = detections.map(det => `
-                <div class="history-card">
-                    <img src="${det.processed_image || det.original_image}" class="history-image" alt="${det.disease}">
-                    <h4>${det.disease}</h4>
-                    <p><strong>Confidence:</strong> ${Number(det.confidence).toFixed(1)}%</p>
-                    <p><small>${new Date(det.created_at).toLocaleDateString()}</small></p>
-                </div>
-            `).join('');
-        }
-
         function addEyeChatMessage(text, who) {
             const box = document.getElementById('eyeChatMessages');
             const row = document.createElement('div');
