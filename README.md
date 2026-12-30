@@ -2,7 +2,7 @@
 
 A Django health assistant for checking symptoms, reviewing past checks and finding nearby clinics.
 
-**Tech stack**  Django REST Framework · SQLite · JavaScript · optional YOLO
+**Tech stack**  Django REST Framework · SQLite · JavaScript · optional DenseNet121
 
 ## What to try
 
@@ -10,7 +10,7 @@ Enter a symptom description in the chatbot, review previous checks and search fo
 
 ## How it works
 
-The [health routes](backend/health/urls.py) connect the browser to [Django handlers](backend/health/views.py) for symptoms, clinic discovery and eye-image analysis.
+The [health routes](backend/health/urls.py) connect the browser to [Django handlers](backend/health/views.py) for symptoms and clinic discovery, and [fundus screening](backend/health/eye_views.py) for experimental eye-image analysis.
 
 ## Run locally
 
@@ -31,13 +31,7 @@ Open [Check MyCure](http://127.0.0.1:8000/). See [the environment template](back
 
 ### Optional eye analysis
 
-The base dependencies omit the YOLO packages. Stop the server, install these packages in the active environment and replace the example path with your compatible weights file.
-
-```cmd
-python -m pip install ultralytics opencv-python numpy
-set "EYE_MODEL_PATH=C:\models\best.pt"
-python manage.py runserver 8000
-```
+The eye page uses the DenseNet121 retinal fundus classifier. See [model installation and checkpoint placement](backend/models/README.md) for the matching CPU wheels, metadata and local weights. The base application does not require PyTorch.
 
 ## Verification
 
@@ -50,7 +44,7 @@ python manage.py test
 
 ## Scope and limitations
 
-External SOS delivery needs a configured provider. The eye endpoint uses YOLO. Clinical validation and a benchmark for these weights are outside the scope of this demo.
+External SOS delivery needs a configured provider. Eye screening is experimental: the supplied training report is not independent clinical validation, and exact image normalization remains unconfirmed.
 
 ## Author
 
