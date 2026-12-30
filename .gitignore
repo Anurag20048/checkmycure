@@ -25,3 +25,7 @@ staticfiles/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Keep trained eye model checkpoints local
+backend/models/*.pth
+backend/models/*.pt
