@@ -1,6 +1,3 @@
-# Optional dependencies for the YOLO eye-detection feature
-ultralytics>=8.0,<9.0
-opencv-python>=4.8.0
-numpy>=1.24.0
-torch>=2.0.0
-torchvision>=0.15.0
+# Optional retinal fundus model runtime. Install matched CPU wheels per models/README.md.
+torch>=2.6,<3
+torchvision>=0.21,<1
